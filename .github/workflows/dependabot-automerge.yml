@@ -28,13 +28,19 @@ permissions:
   contents: write
   pull-requests: write
 
+# One group per PR for Dependabot's own pushes, and a separate one for
+# everyone else's. A queued run replaces the pending run of its group, so if
+# a person's push (or "Update branch") shared the group, its skipped run
+# could replace or cancel the Dependabot run that turns auto-merge off for a
+# bump that no longer qualifies (newmatik/agent-skills#189). Within the
+# Dependabot group the newest push decides, so an older run may be cancelled.
 concurrency:
-  group: dependabot-automerge-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
+  group: dependabot-automerge-${{ github.event.pull_request.number }}-${{ github.actor == 'dependabot[bot]' && 'dependabot' || 'other' }}
+  cancel-in-progress: true
 
 jobs:
   automerge:
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.LINUX_RUNNER || 'beast' }}
     timeout-minutes: 5
     # Only PRs that Dependabot opened, from a branch in this repo, and only
     # when Dependabot itself pushed (opened, rebased, recreated). A person
@@ -66,7 +72,6 @@ jobs:
               (u.updateType === 'version-update:semver-minor' &&
                 !/^v?0\./.test(u.prevVersion ?? '0.'));
             const merge = updates.length > 0 && updates.every(qualifies);
-            core.setOutput('merge', String(merge));
             await core.summary
               .addHeading(`Dependabot auto-merge: ${merge ? 'enabled' : 'left for review'}`, 3)
               .addTable([
@@ -79,6 +84,9 @@ jobs:
                 ]),
               ])
               .write();
+            // Last, so a step that fails before it leaves `merge` unset and
+            // the next step turns auto-merge off.
+            core.setOutput('merge', String(merge));
 
       - name: Enable auto-merge (squash) once required checks pass
         if: steps.decide.outputs.merge == 'true'
@@ -87,11 +95,22 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Also runs when reading the metadata or deciding failed, timed out or
+      # was cancelled, so an earlier run's auto-merge never outlives a bump
+      # nobody classified. A newer Dependabot run waits for this one and
+      # decides again.
       - name: Turn auto-merge off for updates that need review
-        if: steps.decide.outputs.merge != 'true'
+        if: ${{ always() && steps.decide.outputs.merge != 'true' }}
         run: |
-          if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
-            gh pr merge --disable-auto "$PR_URL"
+          set -euo pipefail
+          # Turn it off without reading the state first: a failed read must
+          # not leave it on. gh fails when auto-merge isn't on, so the check
+          # below decides whether the step passes.
+          gh pr merge --disable-auto "$PR_URL" || true
+          auto_merge=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$auto_merge" != false ]; then
+            echo "::error::Auto-merge is still on for $PR_URL"
+            exit 1
           fi
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
