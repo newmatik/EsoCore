@@ -1,4 +1,3 @@
-import hashlib
 import uuid
 
 from django.contrib.auth.models import User
@@ -36,10 +35,6 @@ class Device(models.Model):
     model = models.CharField(max_length=255)
     firmware_version = models.CharField(max_length=100, blank=True)
     api_key = models.CharField(max_length=255, unique=True)
-    api_secret = models.CharField(
-        max_length=255,
-        help_text="Stored as SHA-256 hash. Use set_api_secret() to update.",
-    )
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="devices")
     tags = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active")
@@ -49,10 +44,6 @@ class Device(models.Model):
 
     def __str__(self):
         return f"{self.serial_number} ({self.model})"
-
-    def set_api_secret(self, raw_secret: str) -> None:
-        """Hash and store the API secret."""
-        self.api_secret = hashlib.sha256(raw_secret.encode()).hexdigest()
 
 
 class DeviceConfiguration(models.Model):

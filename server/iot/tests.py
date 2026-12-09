@@ -43,7 +43,6 @@ class TelemetryBatchTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="test-api-key",
-            api_secret="secret-001",
             site=self.site,
         )
         self.idempotency_key = str(uuid.uuid4())
@@ -340,7 +339,6 @@ class GetConfigTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="test-api-key",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -406,7 +404,6 @@ class OTACheckTests(TestCase):
             model="Edge v1",
             firmware_version="1.4.0",
             api_key="test-api-key",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -447,7 +444,6 @@ class OTAReportTests(TestCase):
             model="Edge v1",
             firmware_version="1.4.0",
             api_key="test-api-key",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -496,7 +492,6 @@ class ConcurrentTelemetryBatchTests(TransactionTestCase):
             model="Synthetic edge",
             site=site,
             api_key="synthetic-parallel-key",
-            api_secret="synthetic-secret",
         )
         upload = str(uuid.uuid4())
         barrier = Barrier(2)
