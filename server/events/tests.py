@@ -21,7 +21,6 @@ class SystemEventModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -53,7 +52,6 @@ class AlertRuleModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -86,7 +84,6 @@ class SystemEventViewSetTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         self.event = SystemEvent.objects.create(
@@ -151,7 +148,6 @@ class SystemEventViewSetTests(TestCase):
             serial_number="SN-002",
             model="Edge v1",
             api_key="key-002",
-            api_secret="secret-002",
             site=other_site,
         )
         SystemEvent.objects.create(
@@ -169,7 +165,6 @@ class SystemEventViewSetTests(TestCase):
             serial_number="SN-009",
             model="Edge v1",
             api_key="key-009",
-            api_secret="secret-009",
             site=other_site,
         )
         before = SystemEvent.objects.count()
@@ -210,7 +205,6 @@ class AlertRuleViewSetTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -236,7 +230,6 @@ class AlertRuleViewSetTests(TestCase):
             serial_number="SN-009",
             model="Edge v1",
             api_key="key-009",
-            api_secret="secret-009",
             site=other_site,
         )
         response = self.client.post(
@@ -276,7 +269,6 @@ class NotificationQueueViewSetTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 

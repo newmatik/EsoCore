@@ -3,6 +3,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
@@ -77,7 +78,6 @@ class StableOrderingTests(TestCase):
                 serial_number=f"SN-{index:03d}",
                 model="Edge v1",
                 api_key=f"key-{index:03d}",
-                api_secret=f"secret-{index:03d}",
                 site=site,
             )
             for index in range(7)
@@ -94,3 +94,11 @@ class StableOrderingTests(TestCase):
         self.assertEqual(len(seen), 7)
         self.assertEqual(len(set(seen)), 7)
         self.assertEqual(seen, sorted(seen))
+
+
+class MigrationStateTests(TestCase):
+    """Keep every app's migrations in step with its models."""
+
+    def test_models_match_the_migrations(self):
+        """Fail when a model change in any app has no migration."""
+        call_command("makemigrations", check=True, dry_run=True, verbosity=0)

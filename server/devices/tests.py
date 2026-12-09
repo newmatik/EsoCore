@@ -43,7 +43,6 @@ class DeviceModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         self.assertEqual(str(device), "SN-001 (Edge v1)")
@@ -55,7 +54,6 @@ class DeviceModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         with self.assertRaises(IntegrityError):
@@ -63,7 +61,6 @@ class DeviceModelTests(TestCase):
                 serial_number="SN-001",
                 model="Edge v2",
                 api_key="key-002",
-                api_secret="secret-002",
                 site=self.site,
             )
 
@@ -76,7 +73,6 @@ class DeviceConfigurationModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=site,
         )
 
@@ -124,7 +120,6 @@ class SiteSerializerTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         # Use annotated queryset (as the viewset does) for the count field
@@ -143,7 +138,6 @@ class DeviceSerializerTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -201,7 +195,6 @@ class DeviceViewSetTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -287,7 +280,6 @@ class FirmwareBundleViewSetTests(TestCase):
             model="Edge v1",
             firmware_version="1.4.0",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         response = self.client.get(f"/api/devices/firmware/{self.fw.pk}/devices/")
@@ -300,7 +292,6 @@ class FirmwareBundleViewSetTests(TestCase):
             model="Edge v1",
             firmware_version="1.4.0",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         other = User.objects.create_user(username="other", password="pass1234")
@@ -310,7 +301,6 @@ class FirmwareBundleViewSetTests(TestCase):
             model="Edge v1",
             firmware_version="1.0.0",
             api_key="key-002",
-            api_secret="secret-002",
             site=other_site,
         )
         response = self.client.get(f"/api/devices/firmware/{self.fw.pk}/devices/")
@@ -324,7 +314,6 @@ class FirmwareBundleViewSetTests(TestCase):
             model="Edge v1",
             firmware_version="1.4.0",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         self.client.credentials()
@@ -351,7 +340,6 @@ class DeviceAPIKeyAuthenticationTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="device-key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         self.factory = APIRequestFactory()
