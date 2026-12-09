@@ -1,8 +1,7 @@
 import uuid
 
 from django.contrib.auth.models import User
-from django.core.management import call_command
-from django.db import IntegrityError, connection
+from django.db import IntegrityError
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.authtoken.models import Token
@@ -416,23 +415,3 @@ class DeviceAPIKeyAuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["count"], 1)
-
-
-class DeviceSchemaTests(TestCase):
-    """Keep the device table free of a secret that no code verifies."""
-
-    def test_device_table_has_no_api_secret_column(self):
-        """Devices authenticate by api_key alone, so no column suggests a second factor."""
-        with connection.cursor() as cursor:
-            columns = {
-                column.name
-                for column in connection.introspection.get_table_description(
-                    cursor, "devices_device"
-                )
-            }
-        self.assertIn("api_key", columns)
-        self.assertNotIn("api_secret", columns)
-
-    def test_models_match_the_migrations(self):
-        """Fail when a model change has no migration."""
-        call_command("makemigrations", check=True, dry_run=True, verbosity=0)

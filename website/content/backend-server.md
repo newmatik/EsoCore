@@ -107,8 +107,8 @@ The server auto-generates interactive API documentation:
 The server uses two authentication mechanisms:
 
 - **API Key Authentication** (devices): Edge devices include `X-Auth-Key` and `X-Device-Id` headers with every
-  request. Keys are provisioned during device manufacturing and can be rotated via OTA. Powered by
-  `djangorestframework-api-key`.
+  request. The key is provisioned during device manufacturing; the server compares it with the device's stored
+  `api_key` (`devices/auth.py`).
 - **Session Authentication** (users): The Portal frontend authenticates users via Django's session framework with
   login/logout endpoints. Role-based access control ensures users only see devices and data they are authorized to
   access.

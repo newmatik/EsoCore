@@ -11,7 +11,7 @@ Any capable backend can fulfill these roles. The following concrete model assume
 
 ### Django Models / Core Data Model
 
-- **Device**: id, serial, model, keys, firmware, last_seen, site/customer, tags, status
+- **Device**: id, serial, model, API key, firmware, last_seen, site/customer, tags, status
 - **Asset**: asset_id, site/customer, type (door/cnc/robot/etc.), make, model
 - **Telemetry Packet (ingest ledger)**: device_id, upload_id, checksum, status
 - **Timeseries (partitioned)**:
