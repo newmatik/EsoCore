@@ -25,7 +25,6 @@ class TelemetryPacketModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -58,7 +57,6 @@ class TelemetryPointModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -82,7 +80,6 @@ class TelemetryWindowModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -115,7 +112,6 @@ class TelemetryPacketViewSetTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -152,7 +148,6 @@ class TelemetryPointViewSetTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -177,7 +172,6 @@ class TelemetryPointViewSetTests(TestCase):
             serial_number="SN-002",
             model="Edge v1",
             api_key="key-002",
-            api_secret="secret-002",
             site=other_site,
         )
         TelemetryPoint.objects.create(
@@ -201,7 +195,6 @@ class TelemetryWindowViewSetTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 

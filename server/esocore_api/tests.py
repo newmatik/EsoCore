@@ -77,7 +77,6 @@ class StableOrderingTests(TestCase):
                 serial_number=f"SN-{index:03d}",
                 model="Edge v1",
                 api_key=f"key-{index:03d}",
-                api_secret=f"secret-{index:03d}",
                 site=site,
             )
             for index in range(7)
