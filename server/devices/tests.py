@@ -1,8 +1,9 @@
 import uuid
 
 from django.contrib.auth.models import User
-from django.db import IntegrityError
-from django.test import TestCase
+from django.db import IntegrityError, connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APIRequestFactory
@@ -43,7 +44,6 @@ class DeviceModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         self.assertEqual(str(device), "SN-001 (Edge v1)")
@@ -55,7 +55,6 @@ class DeviceModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         with self.assertRaises(IntegrityError):
@@ -63,7 +62,6 @@ class DeviceModelTests(TestCase):
                 serial_number="SN-001",
                 model="Edge v2",
                 api_key="key-002",
-                api_secret="secret-002",
                 site=self.site,
             )
 
@@ -76,7 +74,6 @@ class DeviceConfigurationModelTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=site,
         )
 
@@ -124,7 +121,6 @@ class SiteSerializerTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         # Use annotated queryset (as the viewset does) for the count field
@@ -143,7 +139,6 @@ class DeviceSerializerTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -201,7 +196,6 @@ class DeviceViewSetTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
 
@@ -287,7 +281,6 @@ class FirmwareBundleViewSetTests(TestCase):
             model="Edge v1",
             firmware_version="1.4.0",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         response = self.client.get(f"/api/devices/firmware/{self.fw.pk}/devices/")
@@ -300,7 +293,6 @@ class FirmwareBundleViewSetTests(TestCase):
             model="Edge v1",
             firmware_version="1.4.0",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         other = User.objects.create_user(username="other", password="pass1234")
@@ -310,7 +302,6 @@ class FirmwareBundleViewSetTests(TestCase):
             model="Edge v1",
             firmware_version="1.0.0",
             api_key="key-002",
-            api_secret="secret-002",
             site=other_site,
         )
         response = self.client.get(f"/api/devices/firmware/{self.fw.pk}/devices/")
@@ -324,7 +315,6 @@ class FirmwareBundleViewSetTests(TestCase):
             model="Edge v1",
             firmware_version="1.4.0",
             api_key="key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         self.client.credentials()
@@ -351,7 +341,6 @@ class DeviceAPIKeyAuthenticationTests(TestCase):
             serial_number="SN-001",
             model="Edge v1",
             api_key="device-key-001",
-            api_secret="secret-001",
             site=self.site,
         )
         self.factory = APIRequestFactory()
@@ -427,3 +416,35 @@ class DeviceAPIKeyAuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["count"], 1)
+
+
+class RemoveApiSecretMigrationTests(TransactionTestCase):
+    """Migrating back over 0002 re-adds api_secret on a table with rows."""
+
+    before = [("devices", "0001_initial")]
+    after = [("devices", "0002_remove_device_api_secret")]
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
+
+    def test_reverse_keeps_existing_devices(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.after)
+        old_apps = executor.loader.project_state(self.after).apps
+        customer = old_apps.get_model("auth", "User").objects.create(username="rev")
+        site = old_apps.get_model("devices", "Site").objects.create(
+            name="Rev", customer=customer
+        )
+        old_apps.get_model("devices", "Device").objects.create(
+            serial_number="SN-REV", model="M1", api_key="k-rev", site=site
+        )
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+
+        apps = executor.loader.project_state(self.before).apps
+        device = apps.get_model("devices", "Device").objects.get(serial_number="SN-REV")
+        self.assertEqual(device.api_secret, "")
