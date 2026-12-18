@@ -74,8 +74,9 @@ INSTALLED_APPS = [
     "crispy_forms",
 ]
 
-# Local apps: the project's own code. A test fails if an installed app under
-# BASE_DIR is missing here, and checks these apps against their migrations.
+# Local apps: the project's own code. MigrationStateTests finds the installed
+# apps under BASE_DIR by path, fails if one is missing here or from isort's
+# known_first_party, and checks those apps against their migrations.
 LOCAL_APPS = [
     "users",
     "devices",
