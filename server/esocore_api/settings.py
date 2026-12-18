@@ -74,7 +74,8 @@ INSTALLED_APPS = [
     "crispy_forms",
 ]
 
-# Local apps: the project's own code, checked against its migrations by the tests.
+# Local apps: the project's own code. A test fails if an installed app under
+# BASE_DIR is missing here, and checks these apps against their migrations.
 LOCAL_APPS = [
     "users",
     "devices",

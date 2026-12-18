@@ -1,5 +1,6 @@
 import os
 from io import StringIO
+from pathlib import Path
 from unittest import mock
 
 from django.apps import apps
@@ -101,22 +102,41 @@ class StableOrderingTests(TestCase):
 class MigrationStateTests(TestCase):
     """Keep the project's migrations in step with its models."""
 
-    def test_every_local_app_is_installed(self):
-        """Check the migrations of exactly the apps listed in LOCAL_APPS."""
-        installed = {config.name for config in apps.get_app_configs()}
-        self.assertEqual(set(settings.LOCAL_APPS) - installed, set())
+    def test_local_apps_are_the_project_apps(self):
+        """List in LOCAL_APPS exactly the installed apps that live in this project."""
+        self.assertEqual(
+            {config.name for config in project_app_configs()}, set(settings.LOCAL_APPS)
+        )
 
     def test_models_match_the_migrations(self):
         """Fail, naming the missing migrations, when a project model change has none."""
-        output = StringIO()
+        output, errors = StringIO(), StringIO()
+        labels = [config.label for config in project_app_configs()]
         try:
             call_command(
                 "makemigrations",
-                *settings.LOCAL_APPS,
+                *labels,
                 check=True,
-                dry_run=True,
                 verbosity=1,
                 stdout=output,
+                stderr=errors,
             )
-        except SystemExit:
-            self.fail(f"Model changes without a migration:\n{output.getvalue()}")
+        except SystemExit as exit:
+            # makemigrations --check exits 1 for missing migrations, 2 for a bad label.
+            self.assertNotEqual(
+                exit.code, 1, f"Model changes without a migration:\n{output.getvalue()}"
+            )
+            raise AssertionError(
+                f"makemigrations failed ({exit.code}):\n{errors.getvalue()}"
+            ) from exit
+
+
+def project_app_configs():
+    """Return the installed app configs whose code lives in this project, not in a dependency."""
+    base = Path(settings.BASE_DIR).resolve()
+    return [
+        config
+        for config in apps.get_app_configs()
+        if Path(config.path).resolve().is_relative_to(base)
+        and not {"site-packages", "dist-packages"} & set(Path(config.path).parts)
+    ]
