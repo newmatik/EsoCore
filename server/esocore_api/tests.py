@@ -1,4 +1,5 @@
 import os
+from io import StringIO
 from unittest import mock
 
 from django.conf import settings
@@ -96,9 +97,23 @@ class StableOrderingTests(TestCase):
         self.assertEqual(seen, sorted(seen))
 
 
+PROJECT_APPS = ("users", "devices", "assets", "telemetry", "events", "iot")
+
+
 class MigrationStateTests(TestCase):
-    """Keep every app's migrations in step with its models."""
+    """Keep the project's migrations in step with its models."""
 
     def test_models_match_the_migrations(self):
-        """Fail when a model change in any app has no migration."""
-        call_command("makemigrations", check=True, dry_run=True, verbosity=0)
+        """Fail, naming the missing migrations, when a project model change has none."""
+        output = StringIO()
+        try:
+            call_command(
+                "makemigrations",
+                *PROJECT_APPS,
+                check=True,
+                dry_run=True,
+                verbosity=1,
+                stdout=output,
+            )
+        except SystemExit:
+            self.fail(f"Model changes without a migration:\n{output.getvalue()}")

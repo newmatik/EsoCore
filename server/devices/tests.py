@@ -1,8 +1,9 @@
 import uuid
 
 from django.contrib.auth.models import User
-from django.db import IntegrityError
-from django.test import TestCase
+from django.db import IntegrityError, connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APIRequestFactory
@@ -415,3 +416,35 @@ class DeviceAPIKeyAuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["count"], 1)
+
+
+class RemoveApiSecretMigrationTests(TransactionTestCase):
+    """Migrating back over 0002 re-adds api_secret on a table with rows."""
+
+    before = [("devices", "0001_initial")]
+    after = [("devices", "0002_remove_device_api_secret")]
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
+
+    def test_reverse_keeps_existing_devices(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.after)
+        old_apps = executor.loader.project_state(self.after).apps
+        customer = old_apps.get_model("auth", "User").objects.create(username="rev")
+        site = old_apps.get_model("devices", "Site").objects.create(
+            name="Rev", customer=customer
+        )
+        old_apps.get_model("devices", "Device").objects.create(
+            serial_number="SN-REV", model="M1", api_key="k-rev", site=site
+        )
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+
+        apps = executor.loader.project_state(self.before).apps
+        device = apps.get_model("devices", "Device").objects.get(serial_number="SN-REV")
+        self.assertEqual(device.api_secret, "")
