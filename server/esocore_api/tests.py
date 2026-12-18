@@ -1,6 +1,5 @@
 import os
 from io import StringIO
-from pathlib import Path
 from unittest import mock
 
 from django.apps import apps
@@ -99,30 +98,13 @@ class StableOrderingTests(TestCase):
         self.assertEqual(seen, sorted(seen))
 
 
-def project_app_labels():
-    """Return the labels of the apps that live in this project, not in a dependency.
-
-    The virtualenv may sit inside the project, so installed packages are left out by
-    their site-packages folder.
-    """
-    labels = []
-    for config in apps.get_app_configs():
-        path = Path(config.path).resolve()
-        if path.is_relative_to(settings.BASE_DIR) and "site-packages" not in path.parts:
-            labels.append(config.label)
-    return labels
-
-
 class MigrationStateTests(TestCase):
     """Keep the project's migrations in step with its models."""
 
-    def test_project_apps_are_found_without_dependencies(self):
-        """Check every local app, and no installed package, against its migrations."""
-        labels = project_app_labels()
-        self.assertTrue(
-            {"users", "devices", "assets", "telemetry", "events", "iot"} <= set(labels)
-        )
-        self.assertNotIn("rest_framework", labels)
+    def test_every_local_app_is_installed(self):
+        """Check the migrations of exactly the apps listed in LOCAL_APPS."""
+        installed = {config.name for config in apps.get_app_configs()}
+        self.assertEqual(set(settings.LOCAL_APPS) - installed, set())
 
     def test_models_match_the_migrations(self):
         """Fail, naming the missing migrations, when a project model change has none."""
@@ -130,8 +112,9 @@ class MigrationStateTests(TestCase):
         try:
             call_command(
                 "makemigrations",
-                *project_app_labels(),
+                *settings.LOCAL_APPS,
                 check=True,
+                dry_run=True,
                 verbosity=1,
                 stdout=output,
             )

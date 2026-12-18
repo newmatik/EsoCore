@@ -72,7 +72,10 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "django_filters",
     "crispy_forms",
-    # Local apps
+]
+
+# Local apps: the project's own code, checked against its migrations by the tests.
+LOCAL_APPS = [
     "users",
     "devices",
     "assets",
@@ -80,6 +83,8 @@ INSTALLED_APPS = [
     "events",
     "iot",
 ]
+
+INSTALLED_APPS += LOCAL_APPS
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
