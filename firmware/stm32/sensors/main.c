@@ -466,14 +466,6 @@ static void system_shutdown(void) {
 }
 
 /**
- * @brief Set device type and address
- */
-void sensor_set_device_config(uint8_t address, esocore_device_type_t type) {
-    device_address = address;
-    device_type = type;
-}
-
-/**
  * @brief Main application entry point
  */
 int main(void) {
