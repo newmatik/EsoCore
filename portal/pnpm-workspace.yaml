@@ -29,6 +29,13 @@ overrides:
   postcss: '^8.5.23'
   qs: '^6.16.0'
   'svgo@^4': '^4.1.0'
-  'tar@^7': '^7.5.21'
   'undici@^8': '^8.10.2'
   'vite@>=8.3.0 <8.3.3': '8.3.5'
+  # tar: every 7.x is affected by the tar advisories of 2026-11/12; the fix is tar 8. tar comes only
+  # from nitropack > @vercel/nft > @mapbox/node-pre-gyp 2.0.3, which declares ^7.4.0 but is only used
+  # for its binary locator (`find`); the install/package commands that call tar never load. Remove
+  # once node-pre-gyp accepts tar 8.
+  '@mapbox/node-pre-gyp>tar': '^8.1.4'
+  # minimatch GHSA-c859-jr93-m5j4: readdir-glob 4 uses minimatch 11. archiver 8 (via nitropack)
+  # declares ^3; remove once it accepts ^4.
+  'archiver>readdir-glob': '^4.0.0'

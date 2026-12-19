@@ -1,8 +1,13 @@
 import os
+import tomllib
+from io import StringIO
+from pathlib import Path
 from unittest import mock
 
+from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
@@ -77,7 +82,6 @@ class StableOrderingTests(TestCase):
                 serial_number=f"SN-{index:03d}",
                 model="Edge v1",
                 api_key=f"key-{index:03d}",
-                api_secret=f"secret-{index:03d}",
                 site=site,
             )
             for index in range(7)
@@ -94,3 +98,62 @@ class StableOrderingTests(TestCase):
         self.assertEqual(len(seen), 7)
         self.assertEqual(len(set(seen)), 7)
         self.assertEqual(seen, sorted(seen))
+
+
+class MigrationStateTests(TestCase):
+    """Keep the project's migrations in step with its models."""
+
+    def test_local_apps_are_the_project_apps(self):
+        """List in LOCAL_APPS exactly the installed apps that live in this project."""
+        listed = set()
+        for entry in settings.LOCAL_APPS:
+            # An entry may be the module or its AppConfig class path.
+            config = apps.get_containing_app_config(entry)
+            self.assertIsNotNone(config, f"LOCAL_APPS entry {entry} is not installed")
+            listed.add(config.name)
+        self.assertEqual({config.name for config in project_app_configs()}, listed)
+
+    def test_isort_knows_the_project_apps(self):
+        """List every project app as first party for isort in pyproject.toml."""
+        with open(Path(settings.BASE_DIR) / "pyproject.toml", "rb") as file:
+            first_party = set(tomllib.load(file)["tool"]["isort"]["known_first_party"])
+        names = {config.name for config in project_app_configs()}
+        self.assertLessEqual(names, first_party)
+
+    def test_models_match_the_migrations(self):
+        """Fail, naming the missing migrations, when a project model change has none."""
+        labels = [config.label for config in project_app_configs()]
+        # Without labels makemigrations would check every installed app.
+        self.assertTrue(labels, "No project apps found under BASE_DIR")
+        output, errors = StringIO(), StringIO()
+        try:
+            call_command(
+                "makemigrations",
+                *labels,
+                check=True,
+                dry_run=True,
+                interactive=False,
+                verbosity=1,
+                stdout=output,
+                stderr=errors,
+            )
+        except SystemExit as exc:
+            # Exit 1 means model changes without a migration.
+            self.fail(
+                f"makemigrations --check exited {exc.code}:\n"
+                f"{output.getvalue()}{errors.getvalue()}"
+            )
+
+
+def project_app_configs():
+    """Return the installed app configs whose code lives in this project, not in a dependency."""
+    base = Path(settings.BASE_DIR).resolve()
+    dependency_dirs = {"site-packages", "dist-packages", "__pypackages__"}
+    configs = []
+    for config in apps.get_app_configs():
+        path = Path(config.path).resolve()
+        if path.is_relative_to(base) and not dependency_dirs & set(
+            path.relative_to(base).parts
+        ):
+            configs.append(config)
+    return configs

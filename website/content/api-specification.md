@@ -11,7 +11,7 @@ Any capable backend can fulfill these roles. The following concrete model assume
 
 ### Django Models / Core Data Model
 
-- **Device**: id, serial, model, keys, firmware, last_seen, site/customer, tags, status
+- **Device**: id, serial, model, API key, firmware, last_seen, site/customer, tags, status
 - **Asset**: asset_id, site/customer, type (door/cnc/robot/etc.), make, model
 - **Telemetry Packet (ingest ledger)**: device_id, upload_id, checksum, status
 - **Timeseries (partitioned)**:
@@ -90,7 +90,7 @@ Device reports OTA update status
 
 ### Authentication Methods
 
-- **Django API Key/Secret** per Device (using django-rest-framework-api-key), or
+- **Device API key** per Device, sent with its `X-Device-Id` (request signing is not implemented), or
 - **OAuth2 Client Credentials** for central key rotation
 - **JWT Authentication** for user sessions
 
@@ -100,7 +100,7 @@ Device reports OTA update status
 
 ### Authentication
 
-- **Device API Key/Secret** (provisioned once), HMAC on body, and TLS
+- **Device API key** (provisioned once) and TLS; the server checks the key only, no secret or body signature
 - **Key rotation** via OTA updates
 
 ### Data Batching
@@ -202,7 +202,7 @@ System Event → Event Parser → Severity Classification → Workflow Trigger �
 
 ### Manufacturing Process
 
-- **Flash firmware**: inject unique `device_id`, API key/secret, and initial config
+- **Flash firmware**: inject unique `device_id`, API key, and initial config
 - **QR code generation**: for technician claiming process
 
 ### Device Claiming
