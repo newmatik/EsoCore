@@ -38,7 +38,6 @@
 /* Communication Configuration */
 #define HEARTBEAT_INTERVAL_MS       ESOCORE_PROTOCOL_HEARTBEAT_INTERVAL_MS /* 15 seconds; the Edge expects it */
 #define DATA_TRANSMIT_INTERVAL_MS   2000    /* 2 seconds */
-#define CONFIG_CHECK_INTERVAL_MS    60000   /* 1 minute */
 
 /* ============================================================================
  * Global Variables
@@ -56,7 +55,6 @@ static esocore_device_type_t device_type = SENSOR_DEVICE_TYPE;
 /* Timing variables */
 static uint32_t last_heartbeat_time = 0;
 static uint32_t last_data_transmit_time = 0;
-static uint32_t last_config_check_time = 0;
 
 /* System status */
 static struct {
@@ -71,9 +69,7 @@ static struct {
 
 /* Sensor data buffers */
 static vibration_sensor_data_t vibration_data;
-static acoustic_sensor_data_t acoustic_data;
 static current_sensor_data_t current_data;
-static air_quality_sensor_data_t air_quality_data;
 
 /* Serialised reading of the module (sent in DATA_RESPONSE frames) */
 #define SENSOR_PAYLOAD_BUFFER_SIZE \
