@@ -25,9 +25,6 @@ static light_sensor_config_t sensor_config;
 static light_sensor_status_t sensor_status;
 static bool sensor_initialized = false;
 
-/* Measurement data buffers */
-static uint32_t measurement_count = 0;
-
 /* Spectral analysis constants */
 #define SPECTRAL_CHANNELS          10
 #define VISIBLE_SPECTRUM_START     380  /* nm */
@@ -194,7 +191,6 @@ static bool tcs34725_read_color(uint16_t *red, uint16_t *green, uint16_t *blue,
     /* Calculate color temperature (simplified) */
     if (*red > 0 && *green > 0 && *blue > 0) {
         float x = *red / (*red + *green + *blue);
-        float y = *green / (*red + *green + *blue);
 
         /* Simple color temperature estimation */
         *color_temperature = 5000.0f + ((x - 0.3f) * 10000.0f) +

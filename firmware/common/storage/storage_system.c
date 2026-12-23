@@ -24,7 +24,6 @@ static bool storage_initialized = false;
 
 /* File system buffers */
 static uint8_t storage_write_buffer[STORAGE_BUFFER_SIZE];
-static uint8_t storage_read_buffer[STORAGE_BUFFER_SIZE];
 static uint32_t write_buffer_index = 0;
 
 /* Compression context */

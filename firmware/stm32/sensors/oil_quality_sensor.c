@@ -25,9 +25,6 @@ static oil_quality_sensor_config_t sensor_config;
 static oil_quality_sensor_status_t sensor_status;
 static bool sensor_initialized = false;
 
-/* Measurement data buffers */
-static uint32_t measurement_count = 0;
-
 /* Oil quality thresholds and constants */
 #define TURBIDITY_CLEAN_THRESHOLD     10.0f   /* NTU - Clean oil threshold */
 #define TURBIDITY_MODERATE_THRESHOLD  50.0f   /* NTU - Moderate contamination */
