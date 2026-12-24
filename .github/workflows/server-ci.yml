@@ -20,6 +20,8 @@ defaults:
 jobs:
   lint:
     name: Server lint
+    # Shared self-hosted runners, public repo: a pull request from a fork runs nothing.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ vars.LINUX_RUNNER || 'beast' }}
     timeout-minutes: 15
     steps:
@@ -50,6 +52,8 @@ jobs:
 
   test:
     name: Server test
+    # Shared self-hosted runners, public repo: a pull request from a fork runs nothing.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ vars.LINUX_RUNNER || 'beast' }}
     timeout-minutes: 15
     env:
@@ -78,6 +82,8 @@ jobs:
 
   test-postgres:
     name: Server test (PostgreSQL)
+    # Shared self-hosted runners, public repo: a pull request from a fork runs nothing.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ vars.LINUX_RUNNER || 'beast' }}
     timeout-minutes: 15
     env:
