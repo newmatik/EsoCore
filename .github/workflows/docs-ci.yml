@@ -25,6 +25,8 @@ concurrency:
 jobs:
   markdown:
     name: Markdown lint
+    # Shared self-hosted runners, public repo: a pull request from a fork runs nothing.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ vars.LIGHT_RUNNER || 'beast-light' }}
     timeout-minutes: 10
     steps:

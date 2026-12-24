@@ -82,7 +82,9 @@ cd website && pnpm run dev -- --host 0.0.0.0
 ### Lint and test commands
 
 These are the CI gates in `.github/workflows/`. Each `*-ci.yml` workflow runs on every pull request to `main`; run the
-gates of the part you changed before pushing.
+gates of the part you changed before pushing. Pull requests from forks run no CI job: this repo is public and the runners are our own. GitHub shows the skipped
+checks as passed, and a fork can edit the workflows, so read the whole diff (`.github/` too) before approving a run,
+then push the commits to a branch here to run CI.
 
 - **Server** (`server-ci.yml`): `cd server && poetry run ruff check . && poetry run black --check . &&
   poetry run isort --check-only .`, then `poetry run python manage.py test`. CI repeats the tests against PostgreSQL 17
