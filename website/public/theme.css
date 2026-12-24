@@ -81,17 +81,6 @@ a:hover {
 .brand span {
   font-size: 18px;
 }
-.brand-badge {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background:
-    radial-gradient(120% 120% at 20% 20%, var(--accent) 0%, var(--accent-2) 60%, transparent 60%),
-    linear-gradient(180deg, var(--accent-2), var(--accent));
-  box-shadow:
-    inset 0 0 20px rgba(255, 255, 255, 0.15),
-    0 10px 20px rgba(0, 0, 0, 0.3);
-}
 .nav {
   display: flex;
   gap: 18px;
