@@ -318,7 +318,6 @@ class FirmwareBundleViewSetTests(TestCase):
                 model="Edge v1",
                 firmware_version="1.0.0",
                 api_key=f"perf-key-{index}",
-                api_secret="unused",
                 site=self.site,
             )
             if index % 2 == 0:

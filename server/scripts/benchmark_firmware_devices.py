@@ -47,7 +47,6 @@ for count in (1, 25, 100):
         device = Device.objects.create(
             serial_number=f"bench-{index}",
             api_key=f"bench-{index}",
-            api_secret="unused",
             site=site,
             model="Edge",
             firmware_version="1.0",
