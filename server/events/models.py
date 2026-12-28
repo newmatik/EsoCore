@@ -131,6 +131,11 @@ class AlertRule(models.Model):
         )
         return f"{self.name} - {target}"
 
+    @property
+    def is_shared(self):
+        """A rule without a device and an asset shows up for every user."""
+        return self.device_id is None and self.asset_id is None
+
 
 class NotificationQueue(models.Model):
     """Pending alerts with delivery status and retries"""

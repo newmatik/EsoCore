@@ -2,6 +2,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
+from rest_framework.permissions import SAFE_METHODS, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
 from .models import AlertRule, NotificationQueue, SystemEvent
@@ -48,9 +49,21 @@ class SystemEventViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
+class SharedRuleIsStaffOnly(IsAuthenticatedOrReadOnly):
+    """A rule without a device and an asset is shared: only staff may change it."""
+
+    def has_object_permission(self, request, view, rule):
+        return (
+            request.method in SAFE_METHODS
+            or not rule.is_shared
+            or request.user.is_staff
+        )
+
+
 class AlertRuleViewSet(viewsets.ModelViewSet):
     queryset = AlertRule.objects.all()
     serializer_class = AlertRuleSerializer
+    permission_classes = [SharedRuleIsStaffOnly]
     filter_backends = [DjangoFilterBackend, OrderingFilter]
     filterset_fields = ["device", "asset", "event_type", "severity", "is_active"]
     ordering_fields = ["created_at", "name"]
