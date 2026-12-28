@@ -39,7 +39,6 @@ for n in range(1, 4):
         defaults={
             "model": "EsoCore Edge",
             "api_key": f"e2e-key-{n}",
-            "api_secret": f"e2e-secret-{n}",
             "site": site,
             "status": "active",
         },

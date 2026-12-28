@@ -72,7 +72,12 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "django_filters",
     "crispy_forms",
-    # Local apps
+]
+
+# Local apps: the project's own code. MigrationStateTests finds the installed
+# apps under BASE_DIR by path, fails if one is missing here or from isort's
+# known_first_party, and checks those apps against their migrations.
+LOCAL_APPS = [
     "users",
     "devices",
     "assets",
@@ -80,6 +85,8 @@ INSTALLED_APPS = [
     "events",
     "iot",
 ]
+
+INSTALLED_APPS += LOCAL_APPS
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
