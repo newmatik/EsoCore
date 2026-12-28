@@ -71,6 +71,16 @@ class AlertRuleSerializer(serializers.ModelSerializer):
     def validate_asset(self, asset):
         return require_caller_asset(self, asset)
 
+    def validate(self, attrs):
+        """Only staff may create a shared rule or turn a rule into one."""
+        device = attrs.get("device", getattr(self.instance, "device", None))
+        asset = attrs.get("asset", getattr(self.instance, "asset", None))
+        if device is None and asset is None:
+            request = self.context.get("request")
+            if request is None or not request.user.is_staff:
+                raise serializers.ValidationError("Choose a device or an asset.")
+        return attrs
+
 
 class NotificationQueueSerializer(serializers.ModelSerializer):
     alert_rule_name = serializers.CharField(source="alert_rule.name", read_only=True)

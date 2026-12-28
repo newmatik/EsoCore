@@ -257,6 +257,77 @@ class AlertRuleViewSetTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data["results"]), 1)
 
+    def _shared_rule(self):
+        return AlertRule.objects.create(
+            name="Shared rule", event_type="test", conditions={"threshold": 1}
+        )
+
+    def _make_staff(self):
+        self.user.is_staff = True
+        self.user.save()
+
+    def test_shared_rule_is_read_only_for_ordinary_users(self):
+        rule = self._shared_rule()
+        url = f"/api/events/rules/{rule.pk}/"
+        self.assertEqual(self.client.get(url).status_code, status.HTTP_200_OK)
+        for response in (
+            self.client.patch(url, {"is_active": False}, format="json"),
+            self.client.patch(url, {"device": str(self.device.id)}, format="json"),
+            self.client.put(
+                url,
+                {"name": "X", "event_type": "test", "conditions": {"threshold": 2}},
+                format="json",
+            ),
+            self.client.delete(url),
+        ):
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        rule.refresh_from_db()
+        self.assertTrue(rule.is_active)
+        self.assertIsNone(rule.device)
+        self.assertEqual(rule.name, "Shared rule")
+
+    def test_ordinary_user_cannot_create_a_shared_rule(self):
+        response = self.client.post(
+            "/api/events/rules/",
+            {"name": "Shared", "event_type": "test", "conditions": {"threshold": 1}},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(AlertRule.objects.count(), 0)
+
+    def test_ordinary_user_changes_own_rule_but_cannot_share_it(self):
+        rule = AlertRule.objects.create(
+            name="Own rule",
+            device=self.device,
+            event_type="test",
+            conditions={"threshold": 1},
+        )
+        url = f"/api/events/rules/{rule.pk}/"
+        response = self.client.patch(url, {"is_active": False}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        response = self.client.patch(url, {"device": None}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        rule.refresh_from_db()
+        self.assertEqual(rule.device, self.device)
+        self.assertEqual(
+            self.client.delete(url).status_code, status.HTTP_204_NO_CONTENT
+        )
+
+    def test_staff_manages_shared_rules(self):
+        self._make_staff()
+        response = self.client.post(
+            "/api/events/rules/",
+            {"name": "Shared", "event_type": "test", "conditions": {"threshold": 1}},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        url = f"/api/events/rules/{response.data['id']}/"
+        response = self.client.patch(url, {"is_active": False}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.client.delete(url).status_code, status.HTTP_204_NO_CONTENT
+        )
+
 
 class NotificationQueueViewSetTests(TestCase):
     def setUp(self):
