@@ -91,7 +91,7 @@ The API will be available at `http://localhost:8000/api/`
 
 - `/api/devices/devices/` - Device management
 - `/api/devices/sites/` - Site management
-- `/api/devices/firmware/` - Firmware bundle management
+- `/api/devices/firmware/` - Firmware bundle management (only staff users can write)
 - `/api/assets/` - Asset management
 - `/api/events/` - Event management
 - `/api/telemetry/` - Telemetry data access

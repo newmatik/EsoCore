@@ -287,6 +287,67 @@ class FirmwareBundleViewSetTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 1)
 
+    def _write_requests(self):
+        detail = f"/api/devices/firmware/{self.fw.pk}/"
+        payload = {
+            "version": "9.9.9",
+            "hash": "def456",
+            "channel": "stable",
+            "supported_models": ["Edge v1"],
+        }
+        return [
+            ("post", "/api/devices/firmware/", payload),
+            ("put", detail, {**payload, "version": self.fw.pk}),
+            ("patch", detail, {"hash": "def456"}),
+            ("delete", detail, None),
+        ]
+
+    def _assert_writes_refused(self, expected_status):
+        for method, url, payload in self._write_requests():
+            with self.subTest(method=method):
+                response = getattr(self.client, method)(url, payload, format="json")
+                self.assertEqual(response.status_code, expected_status)
+        self.assertEqual(FirmwareBundle.objects.count(), 1)
+        self.fw.refresh_from_db()
+        self.assertEqual(self.fw.hash, "abc123")
+
+    def test_non_staff_user_cannot_write_firmware(self):
+        self._assert_writes_refused(status.HTTP_403_FORBIDDEN)
+
+    def test_anonymous_cannot_write_firmware(self):
+        self.client.credentials()
+        response = self.client.post("/api/devices/firmware/", {}, format="json")
+        self.assertIn(
+            response.status_code,
+            (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+        )
+
+    def test_device_api_key_cannot_write_firmware(self):
+        device = Device.objects.create(
+            serial_number="SN-001",
+            model="Edge v1",
+            firmware_version="1.4.0",
+            api_key="key-001",
+            site=self.site,
+        )
+        self.client.credentials(
+            HTTP_X_DEVICE_ID=str(device.id), HTTP_X_API_KEY="key-001"
+        )
+        self._assert_writes_refused(status.HTTP_403_FORBIDDEN)
+
+    def test_staff_user_can_write_firmware(self):
+        self.user.is_staff = True
+        self.user.save()
+        expected = {"post": 201, "put": 200, "patch": 200, "delete": 204}
+        for method, url, payload in self._write_requests():
+            with self.subTest(method=method):
+                response = getattr(self.client, method)(url, payload, format="json")
+                self.assertEqual(response.status_code, expected[method])
+
+    def test_non_staff_user_can_read_firmware(self):
+        response = self.client.get(f"/api/devices/firmware/{self.fw.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
     def test_devices_action_is_limited_to_caller_sites(self):
         Device.objects.create(
             serial_number="SN-001",

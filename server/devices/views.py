@@ -4,6 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from .models import Device, FirmwareBundle, Site
+from .permissions import IsStaffOrReadOnly
 from .serializers import (
     DeviceConfigurationSerializer,
     DeviceSerializer,
@@ -67,6 +68,8 @@ class DeviceViewSet(viewsets.ModelViewSet):
 class FirmwareBundleViewSet(viewsets.ModelViewSet):
     queryset = FirmwareBundle.objects.all()
     serializer_class = FirmwareBundleSerializer
+    # Devices install what is listed here, so writing it is not a customer action.
+    permission_classes = [IsStaffOrReadOnly]
 
     @action(detail=True, methods=["get"])
     def devices(self, request, pk=None):
