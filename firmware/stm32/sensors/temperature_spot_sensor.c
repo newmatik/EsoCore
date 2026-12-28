@@ -25,9 +25,6 @@ static temperature_spot_sensor_config_t sensor_config;
 static temperature_spot_sensor_status_t sensor_status;
 static bool sensor_initialized = false;
 
-/* Measurement data buffers */
-static uint32_t measurement_count = 0;
-
 /* Temperature sensor constants */
 #define NTC_BETA_VALUE                  3950.0f     /* Beta value for NTC thermistor */
 #define NTC_REFERENCE_RESISTANCE        10000.0f    /* 10kΩ at 25°C */

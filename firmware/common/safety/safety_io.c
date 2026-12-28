@@ -50,7 +50,6 @@ static bool safety_initialized = false;
 static void (*safety_event_callback)(safety_event_t event, void *context) = NULL;
 
 /* Watchdog variables */
-static uint32_t watchdog_counter = 0;
 static uint32_t last_watchdog_feed = 0;
 
 /* Test pulse variables */

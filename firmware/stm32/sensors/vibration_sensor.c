@@ -29,7 +29,6 @@ static vibration_sensor_status_t sensor_status;
 static bool sensor_initialized = false;
 
 /* Data buffers */
-static vibration_raw_data_t raw_data_buffer[VIBRATION_SENSOR_MAX_SAMPLES];
 static uint32_t buffer_index = 0;
 static bool buffer_full = false;
 
@@ -213,7 +212,6 @@ static void fft_calculate_parameters(const float *fft_data, vibration_fft_data_t
     float max_amplitude = 0.0f;
     uint16_t max_index = 0;
     float total_power = 0.0f;
-    float spectral_centroid = 0.0f;
     float weighted_sum = 0.0f;
 
     /* Find dominant frequency */

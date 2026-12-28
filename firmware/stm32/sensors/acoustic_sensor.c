@@ -259,7 +259,6 @@ static void calculate_fft_parameters(const float *fft_data, acoustic_fft_data_t 
     float max_amplitude = 0.0f;
     uint16_t max_index = 0;
     float total_power = 0.0f;
-    float spectral_centroid = 0.0f;
     float weighted_sum = 0.0f;
 
     /* Find dominant frequency */
