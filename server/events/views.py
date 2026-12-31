@@ -1,5 +1,6 @@
+from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import viewsets
+from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
 from rest_framework.permissions import SAFE_METHODS, IsAuthenticatedOrReadOnly
@@ -11,6 +12,10 @@ from .serializers import (
     NotificationQueueSerializer,
     SystemEventSerializer,
 )
+
+
+class ResolveRequestSerializer(serializers.Serializer):
+    resolved_at = serializers.DateTimeField(required=False, allow_null=True)
 
 
 class SystemEventViewSet(viewsets.ModelViewSet):
@@ -39,10 +44,12 @@ class SystemEventViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def resolve(self, request, pk=None):
-        """Resolve an event"""
+        """Resolve an event, now unless the request names a time."""
         event = self.get_object()
+        body = ResolveRequestSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
         event.status = "resolved"
-        event.resolved_at = request.data.get("resolved_at")
+        event.resolved_at = body.validated_data.get("resolved_at") or timezone.now()
         event.resolved_by = request.user
         event.save()
         serializer = self.get_serializer(event)

@@ -287,6 +287,23 @@ class FirmwareBundleViewSetTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 1)
 
+    def test_devices_action_compares_version_numbers(self):
+        self.fw.version = "1.10.0"
+        self.fw.save()
+        for version in ("", "1.9.0", "1.10.0-beta.1", "1.10.0", "1.10.1", "2.0.0"):
+            Device.objects.create(
+                serial_number=f"SN {version}",
+                model="Edge v1",
+                firmware_version=version,
+                api_key=f"key {version}",
+                site=self.site,
+            )
+        response = self.client.get(f"/api/devices/firmware/{self.fw.pk}/devices/")
+        self.assertCountEqual(
+            [row["firmware_version"] for row in response.data],
+            ["", "1.9.0", "1.10.0-beta.1"],
+        )
+
     def _write_requests(self):
         detail = f"/api/devices/firmware/{self.fw.pk}/"
         payload = {
