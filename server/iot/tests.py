@@ -366,14 +366,6 @@ class GetConfigTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["sampling_rates"], {})
 
-    def test_invalid_device(self):
-        response = self.client.get(
-            "/api/iot/v1/config",
-            HTTP_X_DEVICE_ID=str(uuid.uuid4()),
-            HTTP_X_AUTH_KEY="wrong",
-        )
-        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
-
     def test_compat_api_key_header_is_accepted(self):
         # X-API-Key is the documented compatibility header; the global
         # authenticator used to reject it before the view ran.
@@ -428,10 +420,54 @@ class OTACheckTests(TestCase):
         self.assertEqual(response.data["version"], "1.5.0")
 
     @unittest.skipIf(_using_sqlite, "JSON contains not supported on SQLite")
-    def test_no_update_available(self):
+    def test_only_a_different_stable_release_for_the_model_is_offered(self):
+        for version, channel, models in (
+            ("1.4.0", "stable", ["Edge v1"]),  # already installed
+            ("1.5.0", "stable", ["Edge v2"]),  # another model
+            ("1.6.0-beta.1", "beta", ["Edge v1"]),  # not a stable release
+        ):
+            FirmwareBundle.objects.create(
+                version=version, hash="abc123", channel=channel, supported_models=models
+            )
         response = self.client.get("/api/iot/v1/ota/check", **self._headers())
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertFalse(response.data["available"])
+        self.assertEqual(
+            response.data, {"available": False, "current_version": "1.4.0"}
+        )
+
+
+class DeviceEndpointCredentialTests(TestCase):
+    """Every device endpoint refuses a request without valid device credentials."""
+
+    def test_missing_and_wrong_credentials_are_rejected(self):
+        user = User.objects.create_user(username="testuser", password="pass1234")
+        device = Device.objects.create(
+            serial_number="SN-001",
+            model="Edge v1",
+            firmware_version="1.4.0",
+            api_key="test-api-key",
+            site=Site.objects.create(name="Site 1", customer=user),
+        )
+        wrong_key = {"HTTP_X_DEVICE_ID": str(device.id), "HTTP_X_AUTH_KEY": "wrong"}
+        client = APIClient()
+        for method, path, body in (
+            ("get", "/api/iot/v1/config", None),
+            ("get", "/api/iot/v1/ota/check", None),
+            (
+                "post",
+                "/api/iot/v1/ota/report",
+                {"status": "completed", "version": "6.6.6"},
+            ),
+        ):
+            for headers in ({}, wrong_key):
+                with self.subTest(path=path, headers=headers):
+                    response = getattr(client, method)(
+                        path, body, format="json", **headers
+                    )
+                    self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        device.refresh_from_db()
+        self.assertEqual(device.firmware_version, "1.4.0")
+        self.assertFalse(SystemEvent.objects.exists())
 
 
 class OTAReportTests(TestCase):

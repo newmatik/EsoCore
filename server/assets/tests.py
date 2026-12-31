@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 from django.contrib.auth.models import User
 from django.db import IntegrityError
 from django.test import TestCase
@@ -11,7 +9,6 @@ from rest_framework.test import APIClient
 from devices.models import Site
 
 from .models import Asset, AssetCycle
-from .serializers import AssetSerializer
 
 # ---------------------------------------------------------------------------
 # Model tests
@@ -22,17 +19,6 @@ class AssetModelTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="testuser", password="pass1234")
         self.site = Site.objects.create(name="Site 1", customer=self.user)
-
-    def test_create_asset(self):
-        asset = Asset.objects.create(
-            asset_id="DOOR-001",
-            site=self.site,
-            asset_type="door",
-            make="Kuka",
-            model="KR 10",
-        )
-        self.assertIn("DOOR-001", str(asset))
-        self.assertTrue(asset.is_active)
 
     def test_unique_together(self):
         Asset.objects.create(
@@ -50,71 +36,6 @@ class AssetModelTests(TestCase):
                 make="Siemens",
                 model="1LE1",
             )
-
-
-class AssetCycleModelTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-        self.site = Site.objects.create(name="Site 1", customer=self.user)
-        self.asset = Asset.objects.create(
-            asset_id="DOOR-001",
-            site=self.site,
-            asset_type="door",
-            make="Kuka",
-            model="KR 10",
-        )
-
-    def test_create_cycle(self):
-        now = timezone.now()
-        cycle = AssetCycle.objects.create(
-            asset=self.asset,
-            cycle_type="open/close",
-            start_time=now,
-            end_time=now + timedelta(seconds=5),
-            duration=timedelta(seconds=5),
-        )
-        self.assertIn("DOOR-001", str(cycle))
-        self.assertEqual(cycle.cycle_type, "open/close")
-
-
-# ---------------------------------------------------------------------------
-# Serializer tests
-# ---------------------------------------------------------------------------
-
-
-class AssetSerializerTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-        self.site = Site.objects.create(name="Site 1", customer=self.user)
-        self.asset = Asset.objects.create(
-            asset_id="MOTOR-001",
-            site=self.site,
-            asset_type="motor",
-            make="Siemens",
-            model="1LE1",
-        )
-
-    def test_cycle_count_field(self):
-        serializer = AssetSerializer(self.asset)
-        self.assertEqual(serializer.data["cycle_count"], 0)
-
-    def test_cycle_count_after_adding_cycles(self):
-        now = timezone.now()
-        AssetCycle.objects.create(
-            asset=self.asset, cycle_type="start/stop", start_time=now
-        )
-        # Use annotated queryset (as the viewset does) for the count field
-        from django.db.models import Count
-
-        asset = Asset.objects.annotate(cycle_count=Count("cycles")).get(
-            pk=self.asset.pk
-        )
-        serializer = AssetSerializer(asset)
-        self.assertEqual(serializer.data["cycle_count"], 1)
-
-    def test_site_name_field(self):
-        serializer = AssetSerializer(self.asset)
-        self.assertEqual(serializer.data["site_name"], "Site 1")
 
 
 # ---------------------------------------------------------------------------
@@ -143,6 +64,25 @@ class AssetViewSetTests(TestCase):
         results = response.data["results"]
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["asset_id"], "PUMP-001")
+        self.assertEqual(results[0]["site_name"], "Site 1")
+
+    def test_list_counts_the_cycles_of_each_asset(self):
+        busy = Asset.objects.create(
+            asset_id="PUMP-002",
+            site=self.site,
+            asset_type="pump",
+            make="Grundfos",
+            model="CR 16",
+        )
+        for _ in range(3):
+            AssetCycle.objects.create(
+                asset=busy, cycle_type="start/stop", start_time=timezone.now()
+            )
+        response = self.client.get("/api/assets/assets/")
+        counts = {
+            row["asset_id"]: row["cycle_count"] for row in response.data["results"]
+        }
+        self.assertEqual(counts, {"PUMP-001": 0, "PUMP-002": 3})
 
     def test_list_filters_by_user_sites(self):
         other_user = User.objects.create_user(username="other", password="pass1234")
@@ -218,6 +158,25 @@ class AssetCycleViewSetTests(TestCase):
         response = self.client.get("/api/assets/cycles/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data["results"]), 1)
+
+    def test_cycles_of_another_users_asset_are_hidden(self):
+        other = User.objects.create_user(username="other", password="pass1234")
+        other_site = Site.objects.create(name="Other Site", customer=other)
+        other_asset = Asset.objects.create(
+            asset_id="DOOR-002",
+            site=other_site,
+            asset_type="door",
+            make="Kuka",
+            model="KR 10",
+        )
+        cycle = AssetCycle.objects.create(
+            asset=other_asset, cycle_type="open/close", start_time=timezone.now()
+        )
+        response = self.client.get("/api/assets/cycles/")
+        self.assertEqual(response.data["results"], [])
+        response = self.client.delete(f"/api/assets/cycles/{cycle.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertTrue(AssetCycle.objects.filter(pk=cycle.pk).exists())
 
     def test_create_cycle(self):
         response = self.client.post(

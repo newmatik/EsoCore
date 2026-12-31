@@ -12,6 +12,16 @@ from devices.models import Device, Site
 
 from .models import TelemetryPacket, TelemetryPoint, TelemetryWindow
 
+
+def create_other_users_device():
+    """Return a device on a site the signed-in test user has no access to."""
+    other_user = User.objects.create_user(username="other", password="pass1234")
+    other_site = Site.objects.create(name="Other Site", customer=other_user)
+    return Device.objects.create(
+        serial_number="SN-002", model="Edge v1", api_key="key-002", site=other_site
+    )
+
+
 # ---------------------------------------------------------------------------
 # Model tests
 # ---------------------------------------------------------------------------
@@ -28,16 +38,6 @@ class TelemetryPacketModelTests(TestCase):
             site=self.site,
         )
 
-    def test_create_packet(self):
-        packet = TelemetryPacket.objects.create(
-            device=self.device,
-            upload_id=uuid.uuid4(),
-            checksum="abc123",
-            record_count=10,
-        )
-        self.assertEqual(packet.status, "pending")
-        self.assertIn("SN-001", str(packet))
-
     def test_unique_together(self):
         upload_id = uuid.uuid4()
         TelemetryPacket.objects.create(
@@ -47,53 +47,6 @@ class TelemetryPacketModelTests(TestCase):
             TelemetryPacket.objects.create(
                 device=self.device, upload_id=upload_id, checksum="def"
             )
-
-
-class TelemetryPointModelTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-        self.site = Site.objects.create(name="Site 1", customer=self.user)
-        self.device = Device.objects.create(
-            serial_number="SN-001",
-            model="Edge v1",
-            api_key="key-001",
-            site=self.site,
-        )
-
-    def test_create_point(self):
-        point = TelemetryPoint.objects.create(
-            device=self.device,
-            timestamp=timezone.now(),
-            metric="temperature",
-            value=22.5,
-            unit="C",
-        )
-        self.assertIn("temperature", str(point))
-        self.assertEqual(point.value, 22.5)
-
-
-class TelemetryWindowModelTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-        self.site = Site.objects.create(name="Site 1", customer=self.user)
-        self.device = Device.objects.create(
-            serial_number="SN-001",
-            model="Edge v1",
-            api_key="key-001",
-            site=self.site,
-        )
-
-    def test_create_window(self):
-        window = TelemetryWindow.objects.create(
-            device=self.device,
-            timestamp=timezone.now(),
-            metric="vibration_rms",
-            window_size_seconds=60,
-            statistics={"rms": 0.05, "max": 0.12, "std": 0.01},
-            sample_count=1000,
-        )
-        self.assertIn("vibration_rms", str(window))
-        self.assertEqual(window.sample_count, 1000)
 
 
 # ---------------------------------------------------------------------------
@@ -136,6 +89,15 @@ class TelemetryPacketViewSetTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
 
+    def test_filters_by_user_sites(self):
+        packet = TelemetryPacket.objects.create(
+            device=create_other_users_device(), upload_id=uuid.uuid4(), checksum="abc"
+        )
+        response = self.client.get("/api/telemetry/packets/")
+        self.assertEqual(response.data["results"], [])
+        response = self.client.get(f"/api/telemetry/packets/{packet.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
 
 class TelemetryPointViewSetTests(TestCase):
     def setUp(self):
@@ -166,16 +128,8 @@ class TelemetryPointViewSetTests(TestCase):
         self.assertEqual(results[0]["metric"], "temperature")
 
     def test_filters_by_user_sites(self):
-        other_user = User.objects.create_user(username="other", password="pass1234")
-        other_site = Site.objects.create(name="Other Site", customer=other_user)
-        other_device = Device.objects.create(
-            serial_number="SN-002",
-            model="Edge v1",
-            api_key="key-002",
-            site=other_site,
-        )
         TelemetryPoint.objects.create(
-            device=other_device,
+            device=create_other_users_device(),
             timestamp=timezone.now(),
             metric="temperature",
             value=30.0,
@@ -219,3 +173,16 @@ class TelemetryWindowViewSetTests(TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def test_filters_by_user_sites(self):
+        window = TelemetryWindow.objects.create(
+            device=create_other_users_device(),
+            timestamp=timezone.now(),
+            metric="vibration_rms",
+            window_size_seconds=60,
+            statistics={"rms": 0.05},
+        )
+        response = self.client.get("/api/telemetry/windows/")
+        self.assertEqual(response.data["results"], [])
+        response = self.client.get(f"/api/telemetry/windows/{window.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)

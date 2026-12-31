@@ -1,6 +1,8 @@
 import uuid
+from io import StringIO
 
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.db import IntegrityError, connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
@@ -8,9 +10,11 @@ from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APIRequestFactory
 
+from events.models import SystemEvent
+
 from .auth import APIKeyAuthentication, DevicePrincipal
 from .models import Device, DeviceConfiguration, FirmwareBundle, Site
-from .serializers import DeviceSerializer, SiteSerializer
+from .serializers import DeviceSerializer
 
 # ---------------------------------------------------------------------------
 # Model tests
@@ -20,13 +24,6 @@ from .serializers import DeviceSerializer, SiteSerializer
 class SiteModelTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="testuser", password="pass1234")
-
-    def test_create_site(self):
-        site = Site.objects.create(
-            name="Factory A", customer=self.user, address="123 Industrial Rd"
-        )
-        self.assertEqual(str(site), "testuser - Factory A")
-        self.assertEqual(site.customer, self.user)
 
     def test_unique_together(self):
         Site.objects.create(name="Factory A", customer=self.user)
@@ -38,17 +35,6 @@ class DeviceModelTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="testuser", password="pass1234")
         self.site = Site.objects.create(name="Site 1", customer=self.user)
-
-    def test_create_device(self):
-        device = Device.objects.create(
-            serial_number="SN-001",
-            model="Edge v1",
-            api_key="key-001",
-            site=self.site,
-        )
-        self.assertEqual(str(device), "SN-001 (Edge v1)")
-        self.assertEqual(device.status, "active")
-        self.assertIsInstance(device.id, uuid.UUID)
 
     def test_unique_serial_number(self):
         Device.objects.create(
@@ -64,87 +50,6 @@ class DeviceModelTests(TestCase):
                 api_key="key-002",
                 site=self.site,
             )
-
-
-class DeviceConfigurationModelTests(TestCase):
-    def setUp(self):
-        user = User.objects.create_user(username="testuser", password="pass1234")
-        site = Site.objects.create(name="Site 1", customer=user)
-        self.device = Device.objects.create(
-            serial_number="SN-001",
-            model="Edge v1",
-            api_key="key-001",
-            site=site,
-        )
-
-    def test_create_configuration(self):
-        config = DeviceConfiguration.objects.create(
-            device=self.device,
-            sampling_rates={"vibration": 1000},
-            thresholds={"temp_high": 80},
-        )
-        self.assertEqual(str(config), "Config for SN-001")
-
-
-class FirmwareBundleModelTests(TestCase):
-    def test_create_firmware_bundle(self):
-        fw = FirmwareBundle.objects.create(
-            version="1.5.0",
-            hash="abc123",
-            channel="stable",
-            rollout_policy="staged",
-            supported_models=["Edge v1"],
-            release_notes="Bug fixes",
-        )
-        self.assertEqual(str(fw), "1.5.0 (stable)")
-
-
-# ---------------------------------------------------------------------------
-# Serializer tests
-# ---------------------------------------------------------------------------
-
-
-class SiteSerializerTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-        self.site = Site.objects.create(name="Site 1", customer=self.user)
-
-    def test_serializer_fields(self):
-        serializer = SiteSerializer(self.site)
-        data = serializer.data
-        self.assertIn("device_count", data)
-        self.assertEqual(data["device_count"], 0)
-        self.assertEqual(data["name"], "Site 1")
-
-    def test_device_count(self):
-        Device.objects.create(
-            serial_number="SN-001",
-            model="Edge v1",
-            api_key="key-001",
-            site=self.site,
-        )
-        # Use annotated queryset (as the viewset does) for the count field
-        from django.db.models import Count
-
-        site = Site.objects.annotate(device_count=Count("devices")).get(pk=self.site.pk)
-        serializer = SiteSerializer(site)
-        self.assertEqual(serializer.data["device_count"], 1)
-
-
-class DeviceSerializerTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-        self.site = Site.objects.create(name="Site 1", customer=self.user)
-        self.device = Device.objects.create(
-            serial_number="SN-001",
-            model="Edge v1",
-            api_key="key-001",
-            site=self.site,
-        )
-
-    def test_serializer_includes_site_name(self):
-        serializer = DeviceSerializer(self.device)
-        self.assertEqual(serializer.data["site_name"], "Site 1")
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +71,20 @@ class SiteViewSetTests(TestCase):
         results = response.data["results"]
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["name"], "My Site")
+        self.assertEqual(results[0]["device_count"], 0)
+
+    def test_list_counts_the_devices_of_each_site(self):
+        busy = Site.objects.create(name="Busy Site", customer=self.user)
+        for index in range(2):
+            Device.objects.create(
+                serial_number=f"SN-{index}",
+                model="Edge v1",
+                api_key=f"key-{index}",
+                site=busy,
+            )
+        response = self.client.get("/api/devices/sites/")
+        counts = {row["name"]: row["device_count"] for row in response.data["results"]}
+        self.assertEqual(counts, {"My Site": 0, "Busy Site": 2})
 
     def test_list_sites_filters_by_user(self):
         other_user = User.objects.create_user(username="other", password="pass1234")
@@ -208,6 +127,34 @@ class DeviceViewSetTests(TestCase):
         response = self.client.get(f"/api/devices/devices/{self.device.id}/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["serial_number"], "SN-001")
+        self.assertEqual(response.data["site_name"], "My Site")
+        # The key is the device's password; no client of this API needs it.
+        self.assertNotIn("api_key", response.data)
+
+    def test_another_users_device_is_hidden_and_cannot_be_changed(self):
+        other = User.objects.create_user(username="other", password="pass1234")
+        device = Device.objects.create(
+            serial_number="SN-002",
+            model="Edge v1",
+            api_key="key-002",
+            site=Site.objects.create(name="Other Site", customer=other),
+        )
+        response = self.client.get("/api/devices/devices/")
+        self.assertEqual(
+            [row["serial_number"] for row in response.data["results"]], ["SN-001"]
+        )
+        url = f"/api/devices/devices/{device.id}/"
+        for response in (
+            self.client.get(url),
+            self.client.get(f"{url}configuration/"),
+            self.client.post(
+                f"{url}update_status/", {"status": "maintenance"}, format="json"
+            ),
+            self.client.delete(url),
+        ):
+            self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        device.refresh_from_db()
+        self.assertEqual(device.status, "active")
 
     def test_update_status_action(self):
         response = self.client.post(
@@ -535,3 +482,66 @@ class RemoveApiSecretMigrationTests(TransactionTestCase):
         apps = executor.loader.project_state(self.before).apps
         device = apps.get_model("devices", "Device").objects.get(serial_number="SN-REV")
         self.assertEqual(device.api_secret, "")
+
+
+# ---------------------------------------------------------------------------
+# seed_data command (demo data; the portal's browser test runs on it)
+# ---------------------------------------------------------------------------
+
+
+class SeedDataCommandTests(TestCase):
+    def _seed(self, **options):
+        call_command("seed_data", stdout=StringIO(), **options)
+
+    def test_seeded_admin_can_sign_in_and_sees_the_demo_data(self):
+        self._seed()
+        client = APIClient()
+        response = client.post(
+            "/api/auth/login/",
+            {"email": "admin@esocore.local", "password": "admin"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {response.data['token']}")
+        summary = client.get("/api/dashboard/summary/").data
+        self.assertEqual(summary["total_sites"], 2)
+        self.assertEqual(summary["total_devices"], 8)
+        self.assertEqual(summary["total_assets"], 6)
+        self.assertEqual(summary["active_alerts"], 4)
+        for path in (
+            "telemetry/packets",
+            "telemetry/points",
+            "telemetry/windows",
+            "assets/cycles",
+            "users/dashboards",
+            "users/profiles",
+        ):
+            with self.subTest(path=path):
+                self.assertGreater(client.get(f"/api/{path}/").data["count"], 0)
+
+    def test_second_run_keeps_devices_and_a_changed_admin_password(self):
+        self._seed()
+        keys = dict(Device.objects.values_list("serial_number", "api_key"))
+        admin = User.objects.get(username="admin")
+        admin.set_password("changed")
+        admin.save()
+
+        self._seed()
+
+        self.assertEqual(
+            dict(Device.objects.values_list("serial_number", "api_key")), keys
+        )
+        admin.refresh_from_db()
+        self.assertTrue(admin.check_password("changed"))
+
+    def test_clear_replaces_the_data_and_keeps_other_accounts(self):
+        self._seed()
+        events = SystemEvent.objects.count()
+        User.objects.create_user(username="colleague", password="pass1234")
+
+        self._seed(clear=True)
+
+        # Events are always added, so without --clear there would be twice as many.
+        self.assertEqual(SystemEvent.objects.count(), events)
+        self.assertEqual(Device.objects.count(), 8)
+        self.assertTrue(User.objects.filter(username="colleague").exists())

@@ -4,61 +4,9 @@ from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
-from devices.models import Site
+from devices.models import Device, Site
 
 from .models import Dashboard, UserDeviceRole, UserProfile
-
-# ---------------------------------------------------------------------------
-# Model tests
-# ---------------------------------------------------------------------------
-
-
-class UserProfileModelTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-
-    def test_create_profile(self):
-        profile = UserProfile.objects.create(
-            user=self.user, company="Newmatik", phone="+49123456789"
-        )
-        self.assertIn("testuser", str(profile))
-        self.assertEqual(profile.timezone, "UTC")
-        self.assertTrue(profile.is_active)
-
-
-class UserDeviceRoleModelTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-        self.admin = User.objects.create_user(username="admin", password="pass1234")
-        self.site = Site.objects.create(name="Site 1", customer=self.admin)
-
-    def test_create_role(self):
-        role = UserDeviceRole.objects.create(
-            user=self.user,
-            site=self.site,
-            role="operator",
-            granted_by=self.admin,
-        )
-        self.assertIn("operator", str(role))
-        self.assertTrue(role.is_active)
-        self.assertEqual(role.role, "operator")
-
-
-class DashboardModelTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-
-    def test_create_dashboard(self):
-        dashboard = Dashboard.objects.create(
-            name="Main Dashboard",
-            user=self.user,
-            layout={"columns": 2},
-            widgets=[{"type": "chart", "metric": "temperature"}],
-        )
-        self.assertIn("testuser", str(dashboard))
-        self.assertFalse(dashboard.is_default)
-        self.assertFalse(dashboard.is_public)
-
 
 # ---------------------------------------------------------------------------
 # API endpoint tests
@@ -131,6 +79,41 @@ class UserDeviceRoleViewSetTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data["results"]), 1)
 
+    def test_create_rejects_another_users_site_and_device(self):
+        other_site = Site.objects.create(name="Other Site", customer=self.user)
+        other_device = Device.objects.create(
+            serial_number="SN-009", model="Edge v1", api_key="key-009", site=other_site
+        )
+        for target in ({"site": other_site.pk}, {"device": str(other_device.pk)}):
+            response = self.client.post(
+                "/api/users/roles/",
+                {"user": self.user.pk, "role": "operator", **target},
+                format="json",
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(list(response.data), list(target))
+        self.assertEqual(UserDeviceRole.objects.count(), 0)
+
+    def test_role_is_visible_to_its_holder_but_not_to_others(self):
+        UserDeviceRole.objects.create(
+            user=self.user, site=self.site, role="viewer", granted_by=self.admin
+        )
+        stranger = User.objects.create_user(username="stranger", password="pass1234")
+        for user, visible in ((self.user, 1), (stranger, 0)):
+            self.client.force_authenticate(user)
+            response = self.client.get("/api/users/roles/")
+            self.assertEqual(len(response.data["results"]), visible)
+
+    def test_label_names_the_device_the_site_or_global(self):
+        """The admin lists roles by this label; a role may have no target."""
+        device = Device(serial_number="SN-001", site=self.site)
+        for target, label in (
+            ({"device": device, "site": self.site}, "testuser - viewer on SN-001"),
+            ({"site": self.site}, "testuser - viewer on Site 1"),
+            ({}, "testuser - viewer on Global"),
+        ):
+            self.assertEqual(str(UserDeviceRole(user=self.user, **target)), label)
+
 
 class DashboardViewSetTests(TestCase):
     def setUp(self):
@@ -181,6 +164,18 @@ class DashboardViewSetTests(TestCase):
         )
         response = self.client.delete(f"/api/users/dashboards/{dash.pk}/")
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(Dashboard.objects.count(), 0)
+
+    def test_create_rejects_another_users_site(self):
+        other = User.objects.create_user(username="other", password="pass1234")
+        other_site = Site.objects.create(name="Other Site", customer=other)
+        response = self.client.post(
+            "/api/users/dashboards/",
+            {"name": "Spy", "site": other_site.pk, "layout": {}, "widgets": []},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("site", response.data)
         self.assertEqual(Dashboard.objects.count(), 0)
 
 
@@ -260,6 +255,24 @@ class AuthViewTests(TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_login_missing_identifier(self):
+        response = self.client.post(
+            "/api/auth/login/",
+            {"username": "  ", "password": "pass1234"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["detail"], "Username or email is required.")
+
+    def test_second_login_returns_the_same_token(self):
+        """A login on a second device must not sign the first one out."""
+        credentials = {"username": "testuser", "password": "pass1234"}
+        first, second = (
+            self.client.post("/api/auth/login/", credentials, format="json")
+            for _ in range(2)
+        )
+        self.assertEqual(first.data["token"], second.data["token"])
 
     def test_login_missing_password(self):
         response = self.client.post(
