@@ -4,69 +4,10 @@ from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
+from assets.models import Asset
 from devices.models import Device, Site
 
-from .models import AlertRule, SystemEvent
-
-# ---------------------------------------------------------------------------
-# Model tests
-# ---------------------------------------------------------------------------
-
-
-class SystemEventModelTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-        self.site = Site.objects.create(name="Site 1", customer=self.user)
-        self.device = Device.objects.create(
-            serial_number="SN-001",
-            model="Edge v1",
-            api_key="key-001",
-            site=self.site,
-        )
-
-    def test_create_event(self):
-        event = SystemEvent.objects.create(
-            device=self.device,
-            event_type="temperature_high",
-            severity="high",
-            description="Temperature exceeded threshold",
-        )
-        self.assertEqual(event.status, "active")
-        self.assertIn("SN-001", str(event))
-
-    def test_event_defaults(self):
-        event = SystemEvent.objects.create(
-            device=self.device,
-            event_type="heartbeat",
-            description="Regular heartbeat",
-        )
-        self.assertEqual(event.severity, "medium")
-        self.assertEqual(event.status, "active")
-
-
-class AlertRuleModelTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="testuser", password="pass1234")
-        self.site = Site.objects.create(name="Site 1", customer=self.user)
-        self.device = Device.objects.create(
-            serial_number="SN-001",
-            model="Edge v1",
-            api_key="key-001",
-            site=self.site,
-        )
-
-    def test_create_alert_rule(self):
-        rule = AlertRule.objects.create(
-            name="High Temp Alert",
-            device=self.device,
-            event_type="temperature_high",
-            conditions={"threshold": 80},
-            severity="high",
-        )
-        self.assertIn("SN-001", str(rule))
-        self.assertTrue(rule.is_active)
-        self.assertEqual(rule.cooldown_minutes, 60)
-
+from .models import AlertRule, NotificationQueue, SystemEvent
 
 # ---------------------------------------------------------------------------
 # API endpoint tests
@@ -179,6 +120,31 @@ class SystemEventViewSetTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(SystemEvent.objects.count(), before)
+
+    def test_created_event_starts_active_with_medium_severity(self):
+        response = self.client.post(
+            "/api/events/events/",
+            {
+                "device": str(self.device.id),
+                "event_type": "vibration_high",
+                "description": "Vibration exceeded threshold",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["status"], "active")
+        self.assertEqual(response.data["severity"], "medium")
+
+    def test_another_users_event_cannot_be_acknowledged_or_resolved(self):
+        other = User.objects.create_user(username="other", password="pass1234")
+        self.site.customer = other
+        self.site.save()
+        for action in ("acknowledge", "resolve"):
+            response = self.client.post(f"/api/events/events/{self.event.id}/{action}/")
+            self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.status, "active")
+        self.assertIsNone(self.event.resolved_by)
 
     def test_acknowledge_action(self):
         response = self.client.post(f"/api/events/events/{self.event.id}/acknowledge/")
@@ -328,6 +294,57 @@ class AlertRuleViewSetTests(TestCase):
             self.client.delete(url).status_code, status.HTTP_204_NO_CONTENT
         )
 
+    def _asset(self, asset_id, site):
+        return Asset.objects.create(
+            asset_id=asset_id, site=site, asset_type="pump", make="Make", model="Model"
+        )
+
+    def test_list_holds_own_device_asset_and_shared_rules_only(self):
+        other = User.objects.create_user(username="other", password="pass1234")
+        other_site = Site.objects.create(name="Other Site", customer=other)
+        targets = {
+            "Own device": {"device": self.device},
+            "Own asset": {"asset": self._asset("PUMP-001", self.site)},
+            "Shared": {},
+            "Other asset": {"asset": self._asset("PUMP-002", other_site)},
+        }
+        for name, target in targets.items():
+            AlertRule.objects.create(
+                name=name, event_type="test", conditions={"threshold": 1}, **target
+            )
+        response = self.client.get("/api/events/rules/")
+        self.assertCountEqual(
+            [row["name"] for row in response.data["results"]],
+            ["Own device", "Own asset", "Shared"],
+        )
+
+    def test_create_rejects_another_users_asset(self):
+        other = User.objects.create_user(username="other", password="pass1234")
+        other_site = Site.objects.create(name="Other Site", customer=other)
+        response = self.client.post(
+            "/api/events/rules/",
+            {
+                "name": "Temp Alert",
+                "asset": str(self._asset("PUMP-009", other_site).id),
+                "event_type": "temperature_high",
+                "conditions": {"threshold": 80},
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("asset", response.data)
+        self.assertEqual(AlertRule.objects.count(), 0)
+
+    def test_label_names_the_device_the_asset_or_global(self):
+        """The admin lists rules by this label; a rule may have no target."""
+        asset = self._asset("PUMP-001", self.site)
+        for target, label in (
+            ({"device": self.device}, "Rule - SN-001"),
+            ({"asset": asset}, "Rule - PUMP-001"),
+            ({}, "Rule - Global"),
+        ):
+            self.assertEqual(str(AlertRule(name="Rule", **target)), label)
+
 
 class NotificationQueueViewSetTests(TestCase):
     def setUp(self):
@@ -343,11 +360,6 @@ class NotificationQueueViewSetTests(TestCase):
             site=self.site,
         )
 
-    def test_list_empty(self):
-        response = self.client.get("/api/events/notifications/")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data["results"]), 0)
-
     def test_read_only(self):
         """NotificationQueue should be read-only"""
         response = self.client.post(
@@ -356,3 +368,37 @@ class NotificationQueueViewSetTests(TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def _notify(self, device, name):
+        rule = AlertRule.objects.create(
+            name=name, device=device, event_type="test", conditions={"threshold": 1}
+        )
+        event = SystemEvent.objects.create(
+            device=device, event_type="test", description=f"{name} event"
+        )
+        return NotificationQueue.objects.create(
+            alert_rule=rule, event=event, recipients=[], channel="email"
+        )
+
+    def test_list_holds_only_notifications_of_the_users_rules(self):
+        other = User.objects.create_user(username="other", password="pass1234")
+        other_device = Device.objects.create(
+            serial_number="SN-002",
+            model="Edge v1",
+            api_key="key-002",
+            site=Site.objects.create(name="Other Site", customer=other),
+        )
+        self._notify(self.device, "Own")
+        hidden = self._notify(other_device, "Other")
+
+        response = self.client.get("/api/events/notifications/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [
+                (row["alert_rule_name"], row["event_description"])
+                for row in response.data["results"]
+            ],
+            [("Own", "Own event")],
+        )
+        response = self.client.get(f"/api/events/notifications/{hidden.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)

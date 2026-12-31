@@ -12,9 +12,11 @@ from django.test import SimpleTestCase, TestCase
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
+from assets.models import Asset
 from devices.models import Device, Site
 from esocore_api.pagination import with_stable_ordering
 from esocore_api.settings import DEFAULT_CORS_ALLOWED_ORIGINS, env_list
+from events.models import SystemEvent
 
 
 class CorsAllowedOriginsSettingTests(SimpleTestCase):
@@ -47,6 +49,90 @@ class ApiRootTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["docs"], "/api/docs/")
         self.assertEqual(response.json()["devices"], "/api/devices/")
+
+
+class DashboardSummaryTests(TestCase):
+    """``GET /api/dashboard/summary/`` feeds the portal's counters and charts."""
+
+    url = "/api/dashboard/summary/"
+
+    def _populate(self, user, prefix, device_statuses):
+        """Create a site with an asset and one device per status; return the devices."""
+        site = Site.objects.create(name=f"{prefix} site", customer=user)
+        Asset.objects.create(
+            asset_id=f"{prefix}-asset",
+            site=site,
+            asset_type="pump",
+            make="Make",
+            model="Model",
+        )
+        return [
+            Device.objects.create(
+                serial_number=f"{prefix}-{index}",
+                model="Edge v1",
+                api_key=f"{prefix}-key-{index}",
+                site=site,
+                status=status,
+            )
+            for index, status in enumerate(device_statuses)
+        ]
+
+    def _add_event(self, device, severity, status="active"):
+        SystemEvent.objects.create(
+            device=device,
+            event_type="test",
+            severity=severity,
+            status=status,
+            description="Event",
+        )
+
+    def test_counts_only_the_users_own_data_and_open_alerts(self):
+        user = User.objects.create_user(username="owner", password="pass1234")
+        other = User.objects.create_user(username="other", password="pass1234")
+        device, *_ = self._populate(
+            user, "own", ["active", "active", "offline", "maintenance", "inactive"]
+        )
+        self._add_event(device, "high")
+        self._add_event(device, "high")
+        self._add_event(device, "low")
+        for closed in ("acknowledged", "resolved", "suppressed"):
+            self._add_event(device, "critical", closed)
+        foreign, *_ = self._populate(other, "other", ["active", "offline"])
+        self._add_event(foreign, "critical")
+
+        client = APIClient()
+        client.force_authenticate(user)
+        response = client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "total_devices": 5,
+                "online_devices": 2,
+                "offline_devices": 1,
+                "maintenance_devices": 1,
+                "active_alerts": 3,
+                "total_assets": 1,
+                "total_sites": 1,
+                "device_status_breakdown": {
+                    "active": 2,
+                    "inactive": 1,
+                    "maintenance": 1,
+                    "offline": 1,
+                },
+                "alert_severity_breakdown": {
+                    "low": 1,
+                    "medium": 0,
+                    "high": 2,
+                    "critical": 0,
+                },
+            },
+        )
+
+    def test_requires_a_signed_in_user(self):
+        # 403 rather than 401: SessionAuthentication, listed first, sends no challenge.
+        self.assertIn(APIClient().get(self.url).status_code, (401, 403))
 
 
 class StableOrderingTests(TestCase):
