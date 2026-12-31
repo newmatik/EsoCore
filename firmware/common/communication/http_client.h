@@ -345,13 +345,6 @@ bool http_is_success_status(http_status_code_t status_code);
 bool http_client_get_statistics(uint32_t *requests_sent, uint32_t *responses_received,
                                uint32_t *errors_count);
 
-/**
- * @brief Clear HTTP client statistics
- *
- * @return true if statistics cleared successfully, false otherwise
- */
-bool http_client_clear_statistics(void);
-
 #ifdef __cplusplus
 }
 #endif
