@@ -25,6 +25,14 @@ class UserProfileSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["user", "created_at", "updated_at"]
 
+    def validate(self, attrs):
+        """A user has one profile; a second one is a client error."""
+        if self.instance is None:
+            user = self.context["request"].user
+            if UserProfile.objects.filter(user=user).exists():
+                raise serializers.ValidationError("You already have a profile.")
+        return attrs
+
 
 class UserDeviceRoleSerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source="user.username", read_only=True)
@@ -56,13 +64,25 @@ class UserDeviceRoleSerializer(serializers.ModelSerializer):
             "expires_at",
             "is_active",
         ]
-        read_only_fields = ["id", "granted_at"]
+        read_only_fields = ["id", "granted_by", "granted_at"]
 
     def validate_device(self, device):
         return require_caller_device(self, device)
 
     def validate_site(self, site):
         return require_caller_site(self, site)
+
+    def validate(self, attrs):
+        """Only staff may create a role for everything or turn a role into one."""
+        device = attrs.get("device", getattr(self.instance, "device", None))
+        site = attrs.get("site", getattr(self.instance, "site", None))
+        if (
+            device is None
+            and site is None
+            and not self.context["request"].user.is_staff
+        ):
+            raise serializers.ValidationError("Choose a device or a site.")
+        return attrs
 
 
 class DashboardSerializer(serializers.ModelSerializer):

@@ -1,4 +1,5 @@
 import contextlib
+from collections.abc import Mapping
 
 from django.contrib.auth import authenticate
 from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
@@ -7,6 +8,12 @@ from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+
+
+def _text(data, field):
+    """Return a text field of the request body, or "" when it is no text."""
+    value = data.get(field) if isinstance(data, Mapping) else None
+    return value if isinstance(value, str) else ""
 
 
 @extend_schema(
@@ -48,9 +55,9 @@ def login_view(request):
     Accepts username or email + password.
     Returns: { token, user: { id, username, email, first_name, last_name } }
     """
-    username = request.data.get("username", "").strip()
-    email = request.data.get("email", "").strip()
-    password = request.data.get("password", "")
+    username = _text(request.data, "username").strip()
+    email = _text(request.data, "email").strip()
+    password = _text(request.data, "password")
 
     if not password:
         return Response(

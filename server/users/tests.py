@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
-from devices.models import Site
+from devices.models import Device, Site
 
 from .models import Dashboard, UserDeviceRole, UserProfile
 
@@ -96,6 +96,27 @@ class UserProfileViewSetTests(TestCase):
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.company, "Updated Corp")
 
+    def test_create_profile_belongs_to_the_caller(self):
+        self.profile.delete()
+        response = self.client.post(
+            "/api/users/profiles/", {"company": "Newmatik"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(UserProfile.objects.get().user, self.user)
+
+    def test_second_profile_is_rejected(self):
+        response = self.client.post(
+            "/api/users/profiles/", {"company": "Again"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(UserProfile.objects.get().company, "Newmatik")
+
+    def test_signed_out_lists_are_empty(self):
+        for path in ("profiles", "dashboards"):
+            response = APIClient().get(f"/api/users/{path}/")
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.data["results"], [])
+
 
 class UserDeviceRoleViewSetTests(TestCase):
     def setUp(self):
@@ -119,6 +140,87 @@ class UserDeviceRoleViewSetTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(UserDeviceRole.objects.count(), 1)
+
+    def test_granter_is_always_the_caller(self):
+        response = self.client.post(
+            "/api/users/roles/",
+            {"user": self.user.pk, "site": self.site.pk, "granted_by": self.user.pk},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        role = UserDeviceRole.objects.get()
+        self.assertEqual(role.granted_by, self.admin)
+        response = self.client.patch(
+            f"/api/users/roles/{role.pk}/",
+            {"role": "technician", "granted_by": self.user.pk},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        role.refresh_from_db()
+        self.assertEqual(role.role, "technician")
+        self.assertEqual(role.granted_by, self.admin)
+
+    def test_holder_can_read_but_not_change_the_role(self):
+        role = UserDeviceRole.objects.create(
+            user=self.user, site=self.site, role="viewer", granted_by=self.admin
+        )
+        url = f"/api/users/roles/{role.pk}/"
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.get(url).status_code, status.HTTP_200_OK)
+        for response in (
+            self.client.patch(url, {"role": "owner"}, format="json"),
+            self.client.delete(url),
+        ):
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        role.refresh_from_db()
+        self.assertEqual(role.role, "viewer")
+
+    def test_granter_without_the_site_can_no_longer_change_the_role(self):
+        role = UserDeviceRole.objects.create(
+            user=self.user, site=self.site, role="viewer", granted_by=self.admin
+        )
+        self.site.customer = self.user
+        self.site.save()
+        response = self.client.patch(
+            f"/api/users/roles/{role.pk}/", {"role": "owner"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_device_role_is_managed_by_the_owner_of_its_site(self):
+        device = Device.objects.create(
+            serial_number="SN-001", model="Edge v1", api_key="key-001", site=self.site
+        )
+        role = UserDeviceRole.objects.create(
+            user=self.user, device=device, role="viewer", granted_by=self.admin
+        )
+        for caller, expected in (
+            (self.user, status.HTTP_403_FORBIDDEN),
+            (self.admin, status.HTTP_200_OK),
+        ):
+            self.client.force_authenticate(caller)
+            response = self.client.patch(
+                f"/api/users/roles/{role.pk}/", {"role": "operator"}, format="json"
+            )
+            self.assertEqual(response.status_code, expected)
+
+    def test_only_staff_manage_a_role_without_device_and_site(self):
+        payload = {"user": self.admin.pk, "role": "owner"}
+        response = self.client.post("/api/users/roles/", payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        own = UserDeviceRole.objects.create(
+            user=self.user, site=self.site, granted_by=self.admin
+        )
+        response = self.client.patch(
+            f"/api/users/roles/{own.pk}/", {"site": None}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.admin.is_staff = True
+        self.admin.save()
+        response = self.client.post("/api/users/roles/", payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        response = self.client.delete(f"/api/users/roles/{response.data['id']}/")
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
 
     def test_list_granted_roles(self):
         UserDeviceRole.objects.create(
@@ -268,6 +370,25 @@ class AuthViewTests(TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_login_with_malformed_values_is_a_bad_request(self):
+        for body in (
+            {"username": None, "email": None, "password": "pass1234"},
+            {"username": 5, "password": "pass1234"},
+            {"username": "testuser", "password": None},
+            ["testuser", "pass1234"],
+        ):
+            with self.subTest(body=body):
+                response = self.client.post("/api/auth/login/", body, format="json")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_login_with_null_username_falls_back_to_the_email(self):
+        response = self.client.post(
+            "/api/auth/login/",
+            {"username": None, "email": "test@example.com", "password": "pass1234"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     def test_me_authenticated(self):
         token = Token.objects.create(user=self.user)

@@ -1,5 +1,8 @@
+from datetime import UTC, datetime
+
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
@@ -192,6 +195,29 @@ class SystemEventViewSetTests(TestCase):
         self.event.refresh_from_db()
         self.assertEqual(self.event.status, "resolved")
         self.assertEqual(self.event.resolved_by, self.user)
+
+    def test_resolve_records_the_current_time_by_default(self):
+        """The portal resolves an alert without sending a time."""
+        before = timezone.now()
+        self.client.post(f"/api/events/events/{self.event.id}/resolve/")
+        self.event.refresh_from_db()
+        self.assertIsNotNone(self.event.resolved_at)
+        self.assertTrue(before <= self.event.resolved_at <= timezone.now())
+
+    def test_resolve_accepts_a_time_and_rejects_an_invalid_one(self):
+        url = f"/api/events/events/{self.event.id}/resolve/"
+        response = self.client.post(url, {"resolved_at": "junk"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("resolved_at", response.data)
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.status, "active")
+
+        response = self.client.post(
+            url, {"resolved_at": "2026-02-12T10:00:00Z"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.resolved_at, datetime(2026, 2, 12, 10, tzinfo=UTC))
 
 
 class AlertRuleViewSetTests(TestCase):

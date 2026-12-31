@@ -11,6 +11,7 @@ from .serializers import (
     FirmwareBundleSerializer,
     SiteSerializer,
 )
+from .versions import version_key
 
 
 class SiteViewSet(viewsets.ModelViewSet):
@@ -75,12 +76,18 @@ class FirmwareBundleViewSet(viewsets.ModelViewSet):
     def devices(self, request, pk=None):
         """List compatible devices on sites the caller can access."""
         firmware = self.get_object()
-        devices = Device.objects.none()
+        devices = []
         if request.user.is_authenticated:
-            devices = Device.objects.select_related("site", "configuration").filter(
+            candidates = Device.objects.select_related("site", "configuration").filter(
                 model__in=firmware.supported_models,
-                firmware_version__lt=firmware.version,
                 site__in=request.user.sites.all(),
             )
+            # Compared here: the database would sort 1.10.0 before 1.9.0.
+            newest = version_key(firmware.version)
+            devices = [
+                device
+                for device in candidates
+                if version_key(device.firmware_version) < newest
+            ]
         serializer = DeviceSerializer(devices, many=True)
         return Response(serializer.data)
