@@ -556,24 +556,6 @@ uint8_t *oled_get_buffer(void);
 bool oled_set_buffer(uint8_t *buffer, uint16_t size);
 
 /**
- * @brief Save current display buffer
- *
- * @param buffer Pointer to buffer for saving
- * @param size Buffer size
- * @return true if buffer saved successfully, false otherwise
- */
-bool oled_save_buffer(uint8_t *buffer, uint16_t size);
-
-/**
- * @brief Restore display buffer
- *
- * @param buffer Pointer to buffer for restoring
- * @param size Buffer size
- * @return true if buffer restored successfully, false otherwise
- */
-bool oled_restore_buffer(const uint8_t *buffer, uint16_t size);
-
-/**
  * @brief Get OLED display statistics
  *
  * @param updates Pointer to store number of updates

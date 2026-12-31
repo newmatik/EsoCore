@@ -284,11 +284,6 @@ bool current_sensor_clear_buffer(void);
 bool current_sensor_get_diagnostics(uint8_t *diagnostic_data, uint16_t buffer_size);
 
 /**
- * @brief Check current sensor saturation
- */
-bool current_sensor_check_saturation(uint8_t *saturation_flags);
-
-/**
  * @brief Export current sensor data
  */
 bool current_sensor_export_data(const current_sensor_data_t *data,

@@ -266,11 +266,6 @@ bool acoustic_sensor_set_sensitivity(float sensitivity_mv_pa);
 bool acoustic_sensor_enable_a_weighting(bool enable);
 
 /**
- * @brief Set measurement range
- */
-bool acoustic_sensor_set_range(uint8_t range_db);
-
-/**
  * @brief Get current RMS level
  */
 bool acoustic_sensor_get_rms_level(float *rms_level_db);
@@ -284,11 +279,6 @@ bool acoustic_sensor_clear_buffer(void);
  * @brief Get acoustic diagnostics
  */
 bool acoustic_sensor_get_diagnostics(uint8_t *diagnostic_data, uint16_t buffer_size);
-
-/**
- * @brief Check microphone saturation
- */
-bool acoustic_sensor_check_saturation(uint8_t *saturation_flags);
 
 /**
  * @brief Export acoustic data
